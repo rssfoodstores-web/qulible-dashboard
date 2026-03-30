@@ -1,5 +1,9 @@
+import AdminWallet from "@/components/dashboard/wallet/admin-wallet";
+
 const Wallet = () => {
-    return ( <div>Wallet</div> );
+    return (
+        <AdminWallet />
+    );
 }
- 
+
 export default Wallet;

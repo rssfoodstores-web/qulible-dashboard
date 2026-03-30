@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Table,
   TableBody,
@@ -15,8 +15,9 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination';
+import { supabase } from '@/lib/supabase';
+import { LoadingAnimation } from '@/components/ui/loading-screen';
 
-// Sample payout data (replace with your API data)
 interface Payout {
   id: string;
   userName: string;
@@ -25,24 +26,67 @@ interface Payout {
   date: string;
 }
 
-const samplePayouts: Payout[] = [
-  { id: '1', userName: 'John Doe', amount: 150.00, status: 'pending', date: '2023-12-01' },
-  { id: '2', userName: 'Jane Smith', amount: 250.00, status: 'approved', date: '2023-12-02' },
-  { id: '3', userName: 'Bob Johnson', amount: 100.00, status: 'rejected', date: '2023-12-03' },
-  { id: '4', userName: 'Alice Brown', amount: 300.00, status: 'pending', date: '2023-12-04' },
-  { id: '5', userName: 'Charlie Wilson', amount: 175.00, status: 'approved', date: '2023-12-05' },
-  { id: '6', userName: 'Diana Davis', amount: 220.00, status: 'pending', date: '2023-12-06' },
-  { id: '7', userName: 'Eve Miller', amount: 80.00, status: 'rejected', date: '2023-12-07' },
-  { id: '8', userName: 'Frank Garcia', amount: 400.00, status: 'approved', date: '2023-12-08' },
-  { id: '9', userName: 'Grace Lee', amount: 125.00, status: 'pending', date: '2023-12-09' },
-  { id: '10', userName: 'Henry Taylor', amount: 310.00, status: 'approved', date: '2023-12-10' },
-  // Add more as needed for testing pagination
-];
-
 const PayoutRequest: React.FC = () => {
-  const [payouts] = useState<Payout[]>(samplePayouts);
+  const [payouts, setPayouts] = useState<Payout[]>([]);
+  const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5; // Adjust as needed
+  const itemsPerPage = 5;
+
+  useEffect(() => {
+    fetchPayouts();
+  }, []);
+
+  const fetchPayouts = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('withdrawals')
+        .select(`
+          id,
+          amount,
+          status,
+          created_at,
+          user_id
+        `)
+        .order('created_at', { ascending: false })
+        .limit(20); // Limit for performance
+
+      if (error) throw error;
+
+      // For user names, we'll fetch profiles in a second step to avoid complex joins if RLS is strict
+      // Or we can try to join if relations are set up. Let's do separate fetch for simplicity and robustness.
+      const userIds = Array.from(new Set(data.map(p => p.user_id)));
+
+      let profilesMap: Record<string, string> = {};
+
+      if (userIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, first_name, last_name')
+          .in('id', userIds);
+
+        if (profiles) {
+          profiles.forEach(p => {
+            profilesMap[p.id] = `${p.first_name} ${p.last_name}`;
+          });
+        }
+      }
+
+      const formattedPayouts: Payout[] = data.map(item => ({
+        id: item.id.substring(0, 8), // Shorten ID for display
+        userName: profilesMap[item.user_id] || 'Unknown User',
+        amount: item.amount,
+        status: item.status as Payout['status'],
+        date: new Date(item.created_at).toLocaleDateString(),
+      }));
+
+      setPayouts(formattedPayouts);
+    } catch (error: any) {
+      if (error.name === 'AbortError' || error?.message?.includes('aborted')) return;
+      console.error('Error fetching payouts:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const totalPages = Math.ceil(payouts.length / itemsPerPage);
   const paginatedPayouts = payouts.slice(
@@ -67,11 +111,32 @@ const PayoutRequest: React.FC = () => {
     }
   };
 
+  if (loading) {
+    return (
+      <div className="container px-6 py-20 flex flex-col items-center justify-center bg-white/50 rounded-2xl border border-dashed border-gray-200">
+        <LoadingAnimation className="h-32 w-auto mb-4" />
+        <p className="text-sm font-medium text-[#F4821F] animate-pulse uppercase tracking-widest">
+          Processing Payout Data...
+        </p>
+      </div>
+    );
+  }
+
+  if (payouts.length === 0) {
+    return (
+      <div className="container px-6 py-10">
+        <div className="rounded-md border p-8 text-center bg-gray-50/50">
+          <p className="text-gray-500">No payout requests found.</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="container px-6 py-10">
       <div className="rounded-md border">
         <Table>
-          <TableHeader>   
+          <TableHeader>
             <TableRow>
               <TableHead className="">ID</TableHead>
               <TableHead>User</TableHead>
@@ -85,7 +150,7 @@ const PayoutRequest: React.FC = () => {
               <TableRow key={payout.id}>
                 <TableCell className="font-medium">{payout.id}</TableCell>
                 <TableCell>{payout.userName}</TableCell>
-                <TableCell className="text-right">${payout.amount.toFixed(2)}</TableCell>
+                <TableCell className="text-right">₦{payout.amount.toFixed(2)}</TableCell>
                 <TableCell>
                   <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusBadgeClass(payout.status)}`}>
                     {payout.status}
