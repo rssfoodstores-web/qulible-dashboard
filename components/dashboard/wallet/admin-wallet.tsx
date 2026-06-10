@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import {
     DollarSign, ArrowUpRight, ArrowDownLeft,
-    Calendar, CreditCard, RefreshCw, Search
+    Calendar, RefreshCw, Search
 } from 'lucide-react';
 import { LoadingAnimation } from "@/components/ui/loading-screen";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,15 @@ interface Transaction {
     reference: string;
     created_at: string;
 }
+
+const moneyFormatter = new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+});
+
+const formatMoney = (value: number) => moneyFormatter.format(Number(value || 0));
 
 const AdminWallet = () => {
     const [balance, setBalance] = useState<number>(0);
@@ -58,15 +67,16 @@ const AdminWallet = () => {
             if (transError) throw transError;
             setTransactions(transData || []);
 
-        } catch (error: any) {
+        } catch (error: unknown) {
+            const normalizedError = error as { message?: string; details?: string; hint?: string; code?: string };
             console.error('Error fetching admin wallet:', {
-                message: error.message,
-                details: error.details,
-                hint: error.hint,
-                code: error.code,
+                message: normalizedError.message,
+                details: normalizedError.details,
+                hint: normalizedError.hint,
+                code: normalizedError.code,
                 full: error
             });
-            toast.error(`Failed to load wallet data: ${error.message || 'Unknown error'}`);
+            toast.error(`Failed to load wallet data: ${normalizedError.message || 'Unknown error'}`);
         } finally {
             setLoading(false);
         }
@@ -118,7 +128,7 @@ const AdminWallet = () => {
                         <CardTitle className="text-sm font-medium text-blue-200 uppercase tracking-wider">Available Balance</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="text-3xl font-bold">₦{balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                        <div className="text-3xl font-bold">{formatMoney(balance)}</div>
                         <p className="text-xs text-blue-300 mt-1">Accumulated platform service fees</p>
                     </CardContent>
                 </Card>
@@ -141,7 +151,7 @@ const AdminWallet = () => {
                     </CardHeader>
                     <CardContent>
                         <div className="text-3xl font-bold text-emerald-600">
-                            â‚¦{promotionRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            {formatMoney(promotionRevenue)}
                         </div>
                         <p className="text-xs text-gray-400 mt-1 italic">Credits tagged as promotion money</p>
                     </CardContent>
@@ -208,7 +218,7 @@ const AdminWallet = () => {
                                                 </Badge>
                                             </TableCell>
                                             <TableCell className={`text-right font-bold ${tx.type === 'credit' ? 'text-emerald-600' : 'text-red-600'}`}>
-                                                {tx.type === 'credit' ? '+' : '-'}₦{tx.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                                {tx.type === 'credit' ? '+' : '-'}{formatMoney(tx.amount)}
                                             </TableCell>
                                         </TableRow>
                                     ))

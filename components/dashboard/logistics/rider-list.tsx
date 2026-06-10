@@ -1,12 +1,13 @@
 "use client";
 
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Check, X, User, MapPin, Search, CreditCard, ExternalLink, Calendar, Phone, Shield } from "lucide-react";
+import { Check, X, User, MapPin, Search, CreditCard, ExternalLink, Calendar, Phone, Shield, TrendingUp } from "lucide-react";
 import { approvalService } from "@/lib/approvals";
 import {
     Sheet,
@@ -30,6 +31,10 @@ interface Rider {
     rider_photo?: string;
     documents?: Record<string, unknown>; // JSONB
     created_at: string;
+    is_online?: boolean;
+    average_rating?: number | string | null;
+    total_jobs?: number | null;
+    review_count?: number | null;
     profiles?: {
         first_name: string;
         last_name: string;
@@ -44,6 +49,14 @@ interface RiderListProps {
 }
 
 const formatSupabaseError = (error: unknown) => {
+    if (error instanceof Error) {
+        return {
+            name: error.name,
+            message: error.message || "Unknown error",
+            stack: error.stack,
+        };
+    }
+
     if (!error || typeof error !== "object") {
         return { message: String(error ?? "Unknown error") };
     }
@@ -54,8 +67,12 @@ const formatSupabaseError = (error: unknown) => {
         message: typeof err.message === "string" ? err.message : "Unknown error",
         details: typeof err.details === "string" ? err.details : undefined,
         hint: typeof err.hint === "string" ? err.hint : undefined,
+        raw: JSON.stringify(error),
     };
 };
+
+const riderListColumns = "id,user_id,status,vehicle_type,vehicle_plate,license_number,home_address,rider_photo,documents,created_at,is_online,average_rating,total_jobs,review_count";
+const fallbackRiderListColumns = "id,user_id,status,vehicle_type,vehicle_plate,license_number,home_address,rider_photo,documents,created_at";
 
 const RiderList = ({ pendingOnly = false, onUpdate }: RiderListProps) => {
     const [riders, setRiders] = useState<Rider[]>([]);
@@ -66,19 +83,42 @@ const RiderList = ({ pendingOnly = false, onUpdate }: RiderListProps) => {
     const [processingId, setProcessingId] = useState<string | null>(null);
     const itemsPerPage = 9;
 
-    const fetchRiders = async (silent = false) => {
+    const [fetchError, setFetchError] = useState<string | null>(null);
+
+    const fetchRiders = useCallback(async (silent = false) => {
         try {
             if (!silent) setLoading(true);
+            setFetchError(null);
+
             let query = supabase
                 .from('riders')
-                .select('*')
+                .select(riderListColumns)
                 .order('created_at', { ascending: false });
 
             if (pendingOnly) {
                 query = query.eq('status', 'pending');
             }
 
-            const { data: riderRows, error: riderError } = await query;
+            const riderResult = await query;
+            let riderRows: Partial<Rider>[] | null = riderResult.data;
+            let riderError = riderResult.error;
+
+            if (riderError) {
+                console.warn("Full rider lookup failed; retrying with core columns.", formatSupabaseError(riderError));
+
+                let fallbackQuery = supabase
+                    .from('riders')
+                    .select(fallbackRiderListColumns)
+                    .order('created_at', { ascending: false });
+
+                if (pendingOnly) {
+                    fallbackQuery = fallbackQuery.eq('status', 'pending');
+                }
+
+                const fallbackResult = await fallbackQuery;
+                riderRows = fallbackResult.data;
+                riderError = fallbackResult.error;
+            }
 
             if (riderError) throw riderError;
 
@@ -124,17 +164,18 @@ const RiderList = ({ pendingOnly = false, onUpdate }: RiderListProps) => {
                 ? String((error as { name?: unknown }).name)
                 : "";
             if (errorName === 'AbortError' || normalizedError.message?.includes('aborted')) return;
-            console.error("Error fetching riders:", normalizedError);
+            console.warn("Error fetching riders:", normalizedError);
+            setFetchError(normalizedError.message || "Could not load riders.");
             setRiders([]);
             setFilteredRiders([]);
         } finally {
             if (!silent) setLoading(false);
         }
-    };
+    }, [pendingOnly]);
 
     useEffect(() => {
         fetchRiders();
-    }, [pendingOnly]);
+    }, [fetchRiders]);
 
     useEffect(() => {
         const lowerSearch = searchTerm.toLowerCase();
@@ -212,6 +253,12 @@ const RiderList = ({ pendingOnly = false, onUpdate }: RiderListProps) => {
                 />
             </div>
 
+            {fetchError && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                    Rider data could not load: {fetchError}
+                </div>
+            )}
+
             {/* Grid View */}
             {filteredRiders.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -271,6 +318,12 @@ const RiderList = ({ pendingOnly = false, onUpdate }: RiderListProps) => {
                                 </div>
 
                                 <div className="mt-auto pt-2">
+                                    <Button asChild variant="outline" className="mb-2 w-full rounded-xl h-10 font-semibold">
+                                        <Link href={`/logistics/${rider.id}`}>
+                                            <TrendingUp className="mr-2 h-4 w-4" />
+                                            Advanced Profile
+                                        </Link>
+                                    </Button>
                                     <Sheet>
                                         <SheetTrigger asChild>
                                             <Button className="w-full bg-[#1F2050] text-white hover:bg-[#2a2b6b] rounded-xl h-10 shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98]">

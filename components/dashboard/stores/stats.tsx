@@ -33,17 +33,32 @@ const StoreStats = () => {
         const fetchStats = async () => {
             try {
                 setLoading(true);
-                const { data, error } = await supabase
-                    .from("stores")
-                    .select("status");
+                const countStores = async (status?: string) => {
+                    let query = supabase
+                        .from("stores")
+                        .select("id", { count: "exact", head: true });
 
-                if (error) throw error;
+                    if (status) {
+                        query = query.eq("status", status);
+                    }
+
+                    const { count, error } = await query;
+                    if (error) throw error;
+                    return count || 0;
+                };
+
+                const [total, pending, active, rejected] = await Promise.all([
+                    countStores(),
+                    countStores("pending"),
+                    countStores("active"),
+                    countStores("rejected"),
+                ]);
 
                 const newStats = {
-                    total: data.length,
-                    pending: data.filter((s) => s.status === "pending").length,
-                    active: data.filter((s) => s.status === "active").length,
-                    rejected: data.filter((s) => s.status === "rejected").length,
+                    total,
+                    pending,
+                    active,
+                    rejected,
                 };
 
                 setStats(newStats);

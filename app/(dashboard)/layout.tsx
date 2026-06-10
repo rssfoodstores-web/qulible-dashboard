@@ -5,7 +5,8 @@ import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/sidebar/app-sidebar";
 
 import { useAuth } from "@/hooks/use-auth";
-import { useRouter } from "next/navigation";
+import { canAccessSection, getDefaultDashboardPath, getSectionForPath } from "@/lib/admin-access";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 export default function DashboardLayout({
@@ -13,16 +14,48 @@ export default function DashboardLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { user, role, loading } = useAuth();
+  const { user, role, permissions, loading, refreshProfile } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
-    if (!loading) {
-      if (!user || role !== "admin") {
-        router.push("/");
-      }
+    if (loading) return;
+
+    if (!user || (role !== "admin" && role !== "subadmin")) {
+      router.push("/");
+      return;
     }
-  }, [user, role, loading, router]);
+
+    if (pathname.startsWith("/settings/subadmins") && role !== "admin") {
+      router.push(getDefaultDashboardPath(role, permissions));
+      return;
+    }
+
+    const section = getSectionForPath(pathname);
+    if (!canAccessSection(role, permissions, section)) {
+      router.push(getDefaultDashboardPath(role, permissions));
+    }
+  }, [user, role, permissions, loading, router, pathname]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const refreshOnFocus = () => {
+      if (document.visibilityState === "visible") {
+        void refreshProfile();
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void refreshProfile();
+    }, 30000);
+
+    document.addEventListener("visibilitychange", refreshOnFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshOnFocus);
+    };
+  }, [refreshProfile, user]);
 
   if (loading) {
     return (
@@ -32,8 +65,13 @@ export default function DashboardLayout({
     );
   }
 
-  if (!user || role !== "admin") {
+  if (!user || (role !== "admin" && role !== "subadmin")) {
     return null;
+  }
+
+  if (role === "subadmin") {
+    const section = getSectionForPath(pathname);
+    if (!canAccessSection(role, permissions, section)) return null;
   }
 
   return (

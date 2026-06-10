@@ -11,122 +11,47 @@ import {
   SidebarMenuItem
 } from "@/components/ui/sidebar";
 import {
-  Bell,
-  Building2,
-  ClipboardCheck,
-  Gift,
-  LayoutDashboard,
   LogOut,
-  Megaphone,
-  MessageCircle,
-  MessageSquare,
-  PocketKnife,
-  Store,
-  Tag,
-  Users,
-  Van,
-  Wallet,
-  Wrench
+  ShieldOff,
+  UserCog,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-
-// Menu items for user role (customize this array with the specific items/icons you want for users)
-const userItems = [
-  {
-    title: "Dashboard",
-    url: "/dashboard",
-    icon: LayoutDashboard,
-  },
-  {
-    title: "Inbox",
-    url: "/inbox",
-    icon: MessageSquare,
-  },
-  {
-    title: "Registration Approvals",
-    url: "/approvals",
-    icon: ClipboardCheck,
-  },
-  {
-    title: "Promotions",
-    url: "/promotions",
-    icon: Megaphone,
-  },
-  {
-    title: "Resturant",
-    url: "/resturant",
-    icon: PocketKnife,
-  },
-  {
-    title: "Delivery/Logistic",
-    url: "/logistics",
-    icon: Van,
-  },
-  {
-    title: "Stores",
-    url: "/stores",
-    icon: Store,
-  },
-  {
-    title: "Categories",
-    url: "/categories",
-    icon: Tag,
-  },
-  {
-    title: "User Management",
-    url: "/users",
-    icon: Users,
-  },
-  {
-    title: "Wallet System",
-    url: "/wallet",
-    icon: Wallet,
-  },
-  {
-    title: "Notifications",
-    url: "/notifications",
-    icon: Bell,
-  },
-  {
-    title: "Feedback & Support",
-    url: "/feedback",
-    icon: MessageCircle,
-  },
-  {
-    title: "Support & FAQs",
-    url: "/settings/support",
-    icon: MessageCircle,
-  },
-  {
-    title: "Referral Settings",
-    url: "/settings/referrals",
-    icon: Gift,
-  },
-  {
-    title: "Business Controls",
-    url: "/settings/business-controls",
-    icon: Building2,
-  },
-  {
-    title: "Settings",
-    url: "/settings",
-    icon: Wrench,
-  },
-];
+import { getAccessibleSections } from "@/lib/admin-access";
+import { useAuth } from "@/hooks/use-auth";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
 
 export function AppSidebar() {
   const router = useRouter();
   const pathname = usePathname();
+  const { user, role, permissions, signOut, refreshProfile } = useAuth();
 
   const handleLogout = async () => {
-    // await dispatch(logout());
-    router.push("/sign-in");
+    await signOut();
+    router.push("/");
   };
 
-  // Determine which menu items to use based on role
-  const menuItems = userItems;
+  const handleLeaveSubadmin = async () => {
+    if (!user || !confirm("Leave subadmin access? You will lose access to this dashboard.")) return;
+
+    const [{ error: permissionError }, { error: profileError }] = await Promise.all([
+      supabase.from("subadmin_permissions").delete().eq("user_id", user.id),
+      supabase.from("profiles").update({ role: "user" }).eq("id", user.id),
+    ]);
+
+    if (permissionError || profileError) {
+      toast.error(permissionError?.message || profileError?.message || "Could not leave subadmin access");
+      return;
+    }
+
+    toast.success("Subadmin access removed");
+    await refreshProfile();
+    router.push("/");
+  };
+
+  const menuItems = getAccessibleSections(role, permissions);
 
   return (
     <Sidebar collapsible="icon" className="bg-[#132246] text-white border-r border-[#1e293b]">
@@ -176,12 +101,37 @@ export function AppSidebar() {
                 );
               })}
             </SidebarMenu>
+            {role === "admin" && (
+              <SidebarMenu className="mt-3 border-t border-white/10 pt-3">
+                <SidebarMenuItem className="relative group/item">
+                  {pathname === "/settings/subadmins" && (
+                    <div className="absolute left-0 top-1 bottom-1 w-1 bg-[#F4821F] rounded-r-full z-10 animate-in fade-in slide-in-from-left-1 duration-300" />
+                  )}
+                  <SidebarMenuButton asChild isActive={pathname === "/settings/subadmins"} className="data-[active=true]:bg-white/10 data-[active=true]:text-white">
+                    <Link href="/settings/subadmins" className="flex items-center gap-2">
+                      <UserCog className={pathname === "/settings/subadmins" ? "text-[#F4821F]" : ""} />
+                      <span className={pathname === "/settings/subadmins" ? "font-bold" : ""}>Subadmins</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
         {/* Footer Group for Logout */}
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
             <SidebarMenu>
+              {role === "subadmin" && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild>
+                    <button onClick={handleLeaveSubadmin} type="button">
+                      <ShieldOff />
+                      <span>Leave Subadmin</span>
+                    </button>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
               <SidebarMenuItem>
                 <SidebarMenuButton asChild>
                   <button onClick={handleLogout} type="button">

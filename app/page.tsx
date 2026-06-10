@@ -10,12 +10,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Wrench,
-  User as UserIcon,
-  Truck,
   Utensils,
   Bike,
-  Store,
   ArrowRight
 } from "lucide-react";
 
@@ -38,6 +34,21 @@ const SignInSchema = z.object({
 
 type SignInData = z.infer<typeof SignInSchema>;
 
+const withTimeout = async <T,>(promise: PromiseLike<T>, timeoutMs: number, label: string): Promise<T> => {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new Error(`${label} is taking too long. Check your connection and try again.`));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([Promise.resolve(promise), timeout]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+};
+
 export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const {
@@ -49,35 +60,45 @@ export default function Home() {
 
   const onSubmit = async (data: SignInData) => {
     setError(null);
-    console.log("Attempting login with email:", `[${data.email}]`);
-    console.log("Password length:", data.password.length);
     try {
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-        email: data.email.trim(),
-        password: data.password,
-      });
+      const { data: authData, error: authError } = await withTimeout(
+        supabase.auth.signInWithPassword({
+          email: data.email.trim(),
+          password: data.password,
+        }),
+        15000,
+        "Login"
+      );
 
       if (authError) {
         console.error("Supabase Auth Error:", authError);
         throw authError;
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .single();
+      const { data: profile, error: profileError } = await withTimeout(
+        supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", authData.user.id)
+          .single(),
+        10000,
+        "Admin profile check"
+      );
 
       if (profileError) throw profileError;
 
-      if (profile.role !== "admin") {
+      if (profile.role !== "admin" && profile.role !== "subadmin") {
         await supabase.auth.signOut();
-        throw new Error("Access denied. Admin only.");
+        throw new Error("Access denied. Admin or approved subadmin only.");
       }
 
       router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Invalid login credentials");
+    } catch (err: unknown) {
+      const baseMessage = err instanceof Error ? err.message : "Invalid login credentials";
+      const message = baseMessage === "Invalid login credentials"
+        ? "Invalid login credentials. Use the admin email/password, continue with Google, or reset the password."
+        : baseMessage;
+      setError(message);
       console.error("Login error:", err);
     }
   };
@@ -176,6 +197,12 @@ export default function Home() {
                   Stay signed in
                 </label>
               </div>
+              <Link
+                href="/forgot-password"
+                className="text-sm font-semibold text-[#F27C22] hover:text-[#d96815] transition-colors"
+              >
+                Forgot password?
+              </Link>
 
             </div>
 
@@ -186,7 +213,10 @@ export default function Home() {
             >
               <span className="flex items-center justify-center gap-2">
                 {isSubmitting ? (
-                  <div className="h-5 w-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <>
+                    <div className="h-5 w-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Signing in...
+                  </>
                 ) : (
                   <>
                     Sign In to Portal

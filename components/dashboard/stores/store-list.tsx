@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
     Check, X, Eye, MapPin, FileText, ExternalLink,
     Search, Store, Phone, Calendar,
-    ChevronLeft, ChevronRight, AlertCircle,
-    Tag
+    AlertCircle,
+    Tag, TrendingUp
 } from "lucide-react";
 import { approvalService } from "@/lib/approvals";
 import { LoadingAnimation } from "@/components/ui/loading-screen";
@@ -37,6 +38,9 @@ interface Store {
     cover_photo_url?: string;
     short_description?: string;
     owner_id: string;
+    is_open?: boolean;
+    current_rating?: number | string | null;
+    review_count?: number | null;
 }
 
 interface StoreListProps {
@@ -80,7 +84,7 @@ const StoreList = ({ pendingOnly = false, onUpdate }: StoreListProps) => {
             if (!silent) setLoading(true);
             let query = supabase
                 .from("stores")
-                .select("*")
+                .select("id,owner_id,name,phone_number,category,status,created_at,address,latitude,longitude,business_license_url,owner_identification_url,logo_url,cover_photo_url,short_description,is_open,current_rating,review_count")
                 .order("created_at", { ascending: false });
 
             if (pendingOnly) {
@@ -112,7 +116,6 @@ const StoreList = ({ pendingOnly = false, onUpdate }: StoreListProps) => {
         );
     }, [stores, searchQuery]);
 
-    const totalPages = Math.ceil(filteredStores.length / itemsPerPage);
     const paginatedStores = filteredStores.slice(
         (currentPage - 1) * itemsPerPage,
         currentPage * itemsPerPage
@@ -249,11 +252,18 @@ const StoreList = ({ pendingOnly = false, onUpdate }: StoreListProps) => {
                                                 {store.phone_number}
                                             </span>
                                         )}
+                                        <div className="ml-auto flex items-center gap-2">
+                                            <Button asChild variant="outline" size="sm" className="text-xs font-semibold rounded-lg">
+                                                <Link href={`/stores/${store.id}`}>
+                                                    <TrendingUp className="h-3.5 w-3.5 mr-1.5" />
+                                                    Profile
+                                                </Link>
+                                            </Button>
                                         <Sheet>
                                             <SheetTrigger asChild>
                                                 <Button
                                                     size="sm"
-                                                    className={`ml-auto text-xs font-semibold rounded-lg ${store.status === "pending" ? "bg-amber-500 hover:bg-amber-600" : "bg-[#1F2050]"} text-white`}
+                                                    className={`text-xs font-semibold rounded-lg ${store.status === "pending" ? "bg-amber-500 hover:bg-amber-600" : "bg-[#1F2050]"} text-white`}
                                                 >
                                                     <Eye className="h-3.5 w-3.5 mr-1.5" />
                                                     {store.status === "pending" ? "Review" : "Details"}
@@ -382,6 +392,7 @@ const StoreList = ({ pendingOnly = false, onUpdate }: StoreListProps) => {
                                                 </div>
                                             </SheetContent>
                                         </Sheet>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

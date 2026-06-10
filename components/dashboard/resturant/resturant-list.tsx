@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Check, X, Eye, MapPin, FileText, ExternalLink,
   Search, Store, Phone, Calendar, ChefHat,
   ChevronLeft, ChevronRight, AlertCircle,
-  DollarSign, CreditCard, ArrowUpRight, ArrowDownLeft
+  DollarSign, CreditCard, ArrowUpRight, TrendingUp
 } from "lucide-react";
 import { approvalService } from "@/lib/approvals";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -19,7 +20,6 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-  SheetFooter,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -42,13 +42,24 @@ interface Restaurant {
   logo_url?: string;
   short_description?: string;
   business_registration_number?: string;
+  is_open?: boolean;
+}
+
+interface TransactionRow {
+  id: string;
+  wallet_id: string;
+  amount: number | string | null;
+  type: string | null;
+  description: string | null;
+  reference: string | null;
+  created_at: string | null;
 }
 
 interface WalletData {
   totalEarnings: number;
   currentBalance: number;
   pendingPayouts: number;
-  transactions: any[];
+  transactions: TransactionRow[];
   loading: boolean;
 }
 
@@ -104,51 +115,42 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
     }));
 
     try {
-      // 1. Fetch Total Earnings (Sum of delivered orders for this restaurant)
-      // Assuming 'orders' table has 'restaurant_id' and 'total_amount'
-      const { data: orders, error: ordersError } = await supabase
-        .from('orders')
-        .select('total_amount, created_at, status')
-        .eq('restaurant_id', restaurantId)
-        .eq('status', 'delivered');
+      const [{ data: wallets, error: walletsError }, { data: orders, error: ordersError }] = await Promise.all([
+        supabase
+          .from("wallets")
+          .select("id,balance,type")
+          .eq("restaurant_id", restaurantId),
+        supabase
+          .from("orders")
+          .select("total_amount,status")
+          .eq("restaurant_id", restaurantId)
+          .eq("status", "delivered"),
+      ]);
 
+      if (walletsError) throw walletsError;
       if (ordersError) throw ordersError;
 
       const totalEarnings = orders?.reduce((sum, order) => sum + (Number(order.total_amount) || 0), 0) || 0;
+      const linkedWallets = wallets || [];
+      const walletIds = linkedWallets.map((wallet) => wallet.id);
+      const currentBalance = linkedWallets.reduce((sum, wallet) => sum + (Number(wallet.balance) || 0), 0);
 
-      // 2. Fetch Transactions (Withdrawals)
-      // We need to link restaurant to user to find withdrawals. 
-      // For now, let's try to find withdrawals linked to the restaurant owner if possible, 
-      // or if there's a direct restaurant_id on withdrawals (less likely based on previous viewing).
-      // Strategy: Get restaurant owner ID first.
-      const { data: restaurant } = await supabase
-        .from('restaurants')
-        .select('owner_id') // Assuming owner_id exists
-        .eq('id', restaurantId)
-        .single();
+      let transactions: TransactionRow[] = [];
+      if (walletIds.length > 0) {
+        const { data: transactionRows, error: transactionError } = await supabase
+          .from("transactions")
+          .select("id,wallet_id,amount,type,description,reference,created_at")
+          .in("wallet_id", walletIds)
+          .order("created_at", { ascending: false })
+          .limit(25);
 
-      let withdrawals: any[] = [];
-      let pendingPayouts = 0;
-
-      if (restaurant?.owner_id) {
-        const { data: withdrawalData } = await supabase
-          .from('withdrawals')
-          .select('*')
-          .eq('user_id', restaurant.owner_id)
-          .order('created_at', { ascending: false });
-
-        withdrawals = withdrawalData || [];
-        pendingPayouts = withdrawals
-          .filter(w => w.status === 'pending')
-          .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+        if (transactionError) throw transactionError;
+        transactions = transactionRows || [];
       }
 
-      // 3. Calculate Current Balance (Earnings - Approved Withdrawals)
-      const totalwithdrawn = withdrawals
-        .filter(w => w.status === 'approved')
-        .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-
-      const currentBalance = totalEarnings - totalwithdrawn;
+      const pendingPayouts = transactions
+        .filter((transaction) => transaction.type === "debit" && /pending/i.test(transaction.description || ""))
+        .reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0);
 
       setWalletData(prev => ({
         ...prev,
@@ -156,7 +158,7 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
           totalEarnings,
           currentBalance,
           pendingPayouts,
-          transactions: withdrawals,
+          transactions,
           loading: false
         }
       }));
@@ -181,7 +183,7 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
       if (!silent) setLoading(true);
       let query = supabase
         .from("restaurants")
-        .select("*")
+        .select("id,owner_id,name,phone_number,cuisine_type,status,created_at,address,latitude,longitude,business_license_url,owner_identification_url,restaurant_picture_url,logo_url,short_description,business_registration_number,is_open")
         .order("created_at", { ascending: false });
 
       if (pendingOnly) {
@@ -394,11 +396,18 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
                         {res.phone_number}
                       </span>
                     )}
+                    <div className="ml-auto flex items-center gap-2">
+                      <Button asChild variant="outline" size="sm" className="text-xs font-semibold rounded-lg">
+                        <Link href={`/resturant/${res.id}`}>
+                          <TrendingUp className="h-3.5 w-3.5 mr-1.5" />
+                          Profile
+                        </Link>
+                      </Button>
                     <Sheet>
                       <SheetTrigger asChild>
                         <Button
                           size="sm"
-                          className={`ml-auto text-xs font-semibold rounded-lg transition-all duration-200 ${res.status === "pending"
+                          className={`text-xs font-semibold rounded-lg transition-all duration-200 ${res.status === "pending"
                             ? "bg-amber-500 hover:bg-amber-600 text-white"
                             : "bg-[#1F2050] hover:bg-[#2a2b6b] text-white"
                             }`}
@@ -685,19 +694,18 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
                                   </h4>
                                   <div className="space-y-2 max-h-60 overflow-y-auto pr-1 custom-scrollbar">
                                     {(walletData[res.id]?.transactions?.length ?? 0) > 0 ? (
-                                      walletData[res.id]?.transactions.slice(0, 5).map((tx: any) => (
+                                      walletData[res.id]?.transactions.slice(0, 5).map((tx) => (
                                         <div key={tx.id} className="flex justify-between items-center p-3 text-sm bg-gray-50 border border-gray-100 rounded-xl">
                                           <div>
-                                            <p className="font-semibold text-gray-700">{tx.status === 'approved' ? 'Withdrawal' : 'Payout Request'}</p>
-                                            <p className="text-xs text-gray-400">{new Date(tx.created_at).toLocaleDateString()}</p>
+                                            <p className="font-semibold text-gray-700">{tx.description || tx.reference || "Wallet transaction"}</p>
+                                            <p className="text-xs text-gray-400">{tx.created_at ? new Date(tx.created_at).toLocaleDateString() : "No date"}</p>
                                           </div>
                                           <div className="text-right">
-                                            <p className="font-bold text-red-500">-₦{Number(tx.amount).toLocaleString()}</p>
-                                            <Badge variant="outline" className={`text-[10px] h-5 ${tx.status === 'approved' ? 'bg-green-50 text-green-700 border-green-200' :
-                                              tx.status === 'rejected' ? 'bg-red-50 text-red-700 border-red-200' :
-                                                'bg-amber-50 text-amber-700 border-amber-200'
-                                              }`}>
-                                              {tx.status}
+                                            <p className={`font-bold ${tx.type === "debit" ? "text-red-500" : "text-emerald-600"}`}>
+                                              {tx.type === "debit" ? "-" : "+"}₦{Number(tx.amount || 0).toLocaleString()}
+                                            </p>
+                                            <Badge variant="outline" className={`text-[10px] h-5 ${tx.type === "debit" ? "bg-red-50 text-red-700 border-red-200" : "bg-green-50 text-green-700 border-green-200"}`}>
+                                              {tx.type || "entry"}
                                             </Badge>
                                           </div>
                                         </div>
@@ -716,6 +724,7 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
 
                       </SheetContent>
                     </Sheet>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -776,7 +785,7 @@ const ResturantList = ({ pendingOnly = false, onUpdate }: ResturantListProps) =>
               size="sm"
               className="h-8 w-8 p-0 rounded-lg"
               disabled={currentPage >= totalPages}
-              onClick={() => setCurrentPage((p) => p - 1)}
+              onClick={() => setCurrentPage((p) => p + 1)}
             >
               <ChevronRight className="h-4 w-4" />
             </Button>

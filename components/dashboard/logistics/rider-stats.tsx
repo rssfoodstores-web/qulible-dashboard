@@ -12,21 +12,24 @@ const RiderStats = () => {
         pending: 0,
     });
     const [loading, setLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState("all");
 
     const fetchRiderStats = async () => {
         try {
             setLoading(true);
 
             const [
-                { count: totalCount },
-                { count: activeCount },
-                { count: pendingCount }
+                { count: totalCount, error: totalError },
+                { count: activeCount, error: activeError },
+                { count: pendingCount, error: pendingError }
             ] = await Promise.all([
-                supabase.from('riders').select('*', { count: 'exact', head: true }),
-                supabase.from('riders').select('*', { count: 'exact', head: true }).eq('status', 'active'),
-                supabase.from('riders').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+                supabase.from('riders').select('id', { count: 'exact', head: true }),
+                supabase.from('riders').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+                supabase.from('riders').select('id', { count: 'exact', head: true }).eq('status', 'pending')
             ]);
+
+            if (totalError || activeError || pendingError) {
+                throw totalError || activeError || pendingError;
+            }
 
             setStats({
                 total: totalCount || 0,
@@ -69,15 +72,8 @@ const RiderStats = () => {
     ];
 
     return (
-        <div className="flex flex-col w-full p-6 space-y-8 max-w-7xl mx-auto">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold text-[#1F2050]">Logistics Management</h1>
-                    <p className="text-gray-500 mt-1">Manage delivery riders, fleet status, and approvals.</p>
-                </div>
-            </div>
-
-            <Tabs defaultValue="all" className="w-full" onValueChange={setActiveTab}>
+        <div className="flex flex-col w-full space-y-8">
+            <Tabs defaultValue="all" className="w-full">
                 {/* Stats Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                     {registeredDataArr.map((card, index) => (

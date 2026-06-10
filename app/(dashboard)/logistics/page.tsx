@@ -1,5 +1,4 @@
 import RiderStats from "@/components/dashboard/logistics/rider-stats";
-import RiderList from "@/components/dashboard/logistics/rider-list";
 
 const Logistics = () => {
     return (
@@ -11,10 +10,6 @@ const Logistics = () => {
                 </div>
 
                 <RiderStats />
-
-                <div className="bg-white/50 backdrop-blur-sm rounded-3xl border border-white p-6 shadow-sm">
-                    <RiderList />
-                </div>
             </div>
         </div>
     );
